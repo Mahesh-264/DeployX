@@ -1,0 +1,12 @@
+
+{
+  "ref": "refs/heads/main",
+  "after": "d34db33fd34db33fd34db33fd34db33fd34db33f",
+  "deleted": false,
+  "repository": {
+    "id": 90000101
+  },
+  "head_commit": {
+    "message": "local adapter push test"
+  }
+}

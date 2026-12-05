@@ -1,0 +1,38 @@
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: deployx-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: deployx
+      POSTGRES_PASSWORD: deployx_dev_password
+      POSTGRES_DB: deployx
+    ports:
+      - "5433:5432"
+    volumes:
+      - deployx_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U deployx -d deployx"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    container_name: deployx-redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - deployx_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  deployx_postgres_data:
+  deployx_redis_data:

@@ -1,0 +1,272 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../node_modules/@deployx/prisma-phase5"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DeploymentStatus {
+  QUEUED
+  INITIALIZING
+  BUILDING
+  DEPLOYING
+  VERIFYING
+  SUCCESS
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum RunnerStatus {
+  ONLINE
+  BUSY
+  OFFLINE
+  DISABLED
+}
+
+enum DeploymentLogLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+enum EnvironmentType {
+  DEVELOPMENT
+  STAGING
+  PRODUCTION
+  CUSTOM
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  VIEWER
+}
+
+model User {
+  id              String            @id @default(cuid())
+  name            String
+  email           String            @unique
+  passwordHash    String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  projects        Project[]
+  auditLogs       AuditLog[]
+  memberships     WorkspaceMember[]
+  ownedWorkspaces Workspace[]       @relation("WorkspaceOwner")
+}
+
+model Workspace {
+  id                  String                  @id @default(cuid())
+  name                String
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  ownerId             String
+  owner               User                    @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members             WorkspaceMember[]
+  projects            Project[]
+  githubInstallations WorkspaceInstallation[]
+  runners             Runner[]
+  auditLogs           AuditLog[]
+
+  @@index([ownerId])
+}
+
+model WorkspaceInstallation {
+  id             String    @id @default(cuid())
+  installationId String
+  createdAt      DateTime  @default(now())
+  workspaceId    String
+  createdBy      String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, installationId])
+  @@index([installationId])
+}
+
+model WorkspaceMember {
+  id          String        @id @default(cuid())
+  role        WorkspaceRole @default(DEVELOPER)
+  createdAt   DateTime      @default(now())
+  userId      String
+  workspaceId String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, createdAt])
+}
+
+model Project {
+  id                   String                @id @default(cuid())
+  name                 String
+  description          String?
+  repositoryUrl        String?
+  defaultBranch        String                @default("main")
+  deploymentWebhookUrl String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  ownerId              String
+  archivedAt           DateTime?
+  buildCommand         String?
+  outputDirectory      String?
+  installCommand       String?
+  detectedFramework    String?
+  repositoryId         String?
+  repositoryFullName   String?
+  repositoryProvider   String?
+  githubInstallationId String?
+  workspaceId          String
+  owner                User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  workspace            Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  environments         Environment[]
+  deployments          Deployment[]
+  runners              Runner[]
+  auditLogs            AuditLog[]
+  variables            EnvironmentVariable[]
+  repositoryEvents     RepositoryEvent[]
+
+  @@index([ownerId, updatedAt])
+}
+
+model Environment {
+  id            String                     @id @default(cuid())
+  name          String
+  type          EnvironmentType            @default(DEVELOPMENT)
+  createdAt     DateTime                   @default(now())
+  projectId     String
+  project       Project                    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deployments   Deployment[]
+  branchPattern String?
+  variables     EnvironmentVariable[]
+  configVersion Int                        @default(1)
+  auditLogs     AuditLog[]
+  snapshots     EnvironmentConfigVersion[]
+
+  @@unique([projectId, name])
+}
+
+model EnvironmentConfigVersion {
+  id            String      @id @default(cuid())
+  version       Int
+  snapshot      Json
+  createdAt     DateTime    @default(now())
+  environmentId String
+  environment   Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, version])
+  @@index([environmentId, createdAt])
+}
+
+model EnvironmentVariable {
+  id             String      @id @default(cuid())
+  key            String
+  encryptedValue String
+  isSecret       Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  projectId      String
+  environmentId  String
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environment    Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, key])
+}
+
+model AuditLog {
+  id            String       @id @default(cuid())
+  action        String
+  details       Json?
+  createdAt     DateTime     @default(now())
+  userId        String
+  projectId     String?
+  environmentId String?
+  workspaceId   String?
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project       Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  environment   Environment? @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  workspace     Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+model RepositoryEvent {
+  id         String   @id @default(cuid())
+  deliveryId String   @unique
+  eventType  String
+  payload    Json
+  createdAt  DateTime @default(now())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Deployment {
+  id                      String           @id @default(cuid())
+  status                  DeploymentStatus @default(QUEUED)
+  branch                  String
+  commitSha               String?
+  commitMessage           String?
+  version                 Int
+  log                     String           @default("")
+  errorMessage            String?
+  startedAt               DateTime?
+  finishedAt              DateTime?
+  waitingReason           String?
+  failureCode             String?
+  attempt                 Int              @default(0)
+  runnerId                String?
+  leaseExpiresAt          DateTime?
+  cancellationRequestedAt DateTime?
+  retryKey                String?          @unique
+  createdAt               DateTime         @default(now())
+  projectId               String
+  environmentId           String
+  project                 Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environment             Environment      @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  runner                  Runner?          @relation(fields: [runnerId], references: [id], onDelete: SetNull)
+  logs                    DeploymentLog[]
+
+  @@unique([projectId, version])
+  @@index([projectId, createdAt])
+  @@index([status, leaseExpiresAt, createdAt])
+}
+
+model Runner {
+  id              String          @id @default(cuid())
+  name            String
+  credentialHash  String          @unique
+  status          RunnerStatus    @default(OFFLINE)
+  lastHeartbeatAt DateTime?
+  disabledAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  workspaceId     String
+  projectId       String?
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project         Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  deployments     Deployment[]
+  logs            DeploymentLog[]
+
+  @@index([workspaceId, status, lastHeartbeatAt])
+  @@index([projectId, status])
+}
+
+model DeploymentLog {
+  id           String             @id @default(cuid())
+  deploymentId String
+  runnerId     String?
+  level        DeploymentLogLevel @default(INFO)
+  message      String
+  createdAt    DateTime           @default(now())
+  deployment   Deployment         @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  runner       Runner?            @relation(fields: [runnerId], references: [id], onDelete: SetNull)
+
+  @@index([deploymentId, createdAt])
+}
